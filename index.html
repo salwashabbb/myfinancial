@@ -37,6 +37,11 @@ input,select{width:100%;padding:10px 12px;border:1px solid var(--bd);border-radi
 #login{max-width:360px;margin:12vh auto;padding:0 16px}
 #msg{color:var(--red);font-size:13px;min-height:18px;margin-top:8px}
 @media(max-width:800px){aside{position:static;width:auto;flex-direction:row;flex-wrap:wrap}.who{display:none}main{margin:0;padding:20px}.g4{grid-template-columns:1fr 1fr}}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.tabs button{border:1px solid var(--bd);background:#fff;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:600}.tabs .on{background:var(--red);color:#fff;border-color:var(--red)}
+.mnav{display:flex;justify-content:space-between;align-items:center;margin:8px 0 12px;font-weight:600}.mnav button{border:1px solid var(--red);color:var(--red);background:#fff;border-radius:10px;width:34px;height:34px;cursor:pointer}
+.item{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.item small{color:var(--mut)}.tag{background:var(--sel);color:var(--grn);border-radius:8px;padding:1px 8px;font-weight:600;font-size:11px}
+.ok{color:var(--grn);font-weight:600;margin-left:10px}
+@media print{aside,.noprint{display:none!important}main{margin:0;padding:0;max-width:none}body{background:#fff}}
 </style></head><body>
 
 <div id="login" class="card">
@@ -57,6 +62,7 @@ input,select{width:100%;padding:10px 12px;border:1px solid var(--bd);border-radi
     <button class="nav on" data-p="dash">📊 Dasbor</button>
     <button class="nav" data-p="add">➕ Catat</button>
     <button class="nav" data-p="hist">🕐 Riwayat</button>
+    <button class="nav" data-p="rep">📄 Laporan</button>
     <div class="who" id="who"></div>
     <button class="nav" onclick="sb.auth.signOut()">🚪 Keluar</button>
   </aside>
@@ -76,7 +82,15 @@ const CATS = ["Makanan/i","Bahan masak","Belanja Bulanan","Bensin","Transport","
 const COLORS = ["#fde3cf","#fff1c9","#b8dbae","#8fb9a8","#9ec5d6","#e9d0dc","#c7a4d4","#f4a6b0","#7a3b00","#5bbf7a","#ff9a4d"];
 const rp = n => "Rp " + Math.round(n).toLocaleString("id-ID");
 const $ = s => document.querySelector(s);
-let tx = [], page = "dash", user = null, ftype = "in";
+let tx = [], page = "dash", user = null, ftype = "in", editId = null, showRep = false, rpk = "Mine";
+let rm = new Date().toISOString().slice(0,7);
+const esc = s => String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtN = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,".");
+const fmtAmt = el => el.value = el.value.replace(/\D/g,"").replace(/\B(?=(\d{3})+(?!\d))/g,".");
+const fmtD = d => new Date(d+"T00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short"});
+const eff = (t,src) => t.type==="tf" ? (src ? (t.source===src?-1:1)*t.amount : 0) : (t.type==="in"?1:-1)*t.amount;
+const sortTx = () => tx.sort((a,b)=>b.tx_date.localeCompare(a.tx_date)||String(b.created_at).localeCompare(String(a.created_at)));
+function goP(p){ page=p; if(p!=="add") editId=null; document.querySelectorAll("[data-p]").forEach(x=>x.classList.toggle("on",x.dataset.p===p)); render(); }
 
 async function auth(mode){
   const email = $("#em").value.trim(), password = $("#pw").value;
@@ -100,9 +114,10 @@ async function load(){
   const {data,error} = await sb.from("transactions").select("*").order("tx_date",{ascending:false}).order("created_at",{ascending:false});
   if(error) alert(error.message); tx = data||[]; render();
 }
-document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { page=b.dataset.p; document.querySelectorAll("[data-p]").forEach(x=>x.classList.toggle("on",x===b)); render(); });
+document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => goP(b.dataset.p));
 
-function render(){ $("#main").innerHTML = page==="dash"?dash():page==="add"?addForm():hist(); if(page==="add") catToggle(); }
+function render(){ $("#main").innerHTML = page==="dash"?dash():page==="add"?addForm():page==="rep"?rep():hist();
+  if(page==="add"){ catToggle(); const ed = editId && tx.find(t=>t.id===editId); if(ed){ $("#fs").value = ed.source||"Rekening"; if(ed.category) $("#fc").value = ed.category; } } }
 
 function dash(){
   const mi = tx.filter(t=>t.type==="in").reduce((a,t)=>a+ +t.amount,0), mo = tx.filter(t=>t.type==="out").reduce((a,t)=>a+ +t.amount,0);
@@ -126,16 +141,17 @@ function dash(){
 }
 
 function addForm(){
-  const today = new Date().toISOString().slice(0,10);
-  return `<h1>Catat</h1><p class="sub">Uang masuk atau keluar</p><div class="form card">
+  const ed = editId && tx.find(t=>t.id===editId);
+  const today = new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+  return `<h1>${ed?"Edit transaksi":"Catat"}</h1><p class="sub">${ed?"Perbarui data yang salah input":"Uang masuk atau keluar"}</p><div class="form card">
   <div class="seg"><button class="btn alt ${ftype==="in"?"on":""}" onclick="setT('in')">Uang masuk</button><button class="btn alt ${ftype==="out"?"on":""}" onclick="setT('out')">Uang keluar</button><button class="btn alt ${ftype==="tf"?"on":""}" onclick="setT('tf')">Pindah saldo</button></div>
-  <div id="pw"><label>Kantong</label><select id="fp" onchange="catToggle()">${POCKETS.map(p=>`<option>${p}</option>`).join("")}</select></div>
+  <div id="pw"><label>Kantong</label><select id="fp" onchange="catToggle()">${POCKETS.map(p=>`<option ${ed&&ed.pocket===p?"selected":""}>${p}</option>`).join("")}</select></div>
   <div id="sw" style="display:none"><label id="sl">Sumber saldo (Mine)</label><select id="fs"><option>Rekening</option><option>Cash</option></select></div>
   <div id="cw" style="display:none"><label>Kategori (Mine)</label><select id="fc">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></div>
-  <label>Nominal (Rp)</label><input id="fa" type="number" min="1" inputmode="numeric">
-  <label>Tanggal</label><input id="fd" type="date" value="${today}">
-  <label>Keterangan</label><input id="fn" placeholder="Contoh: gaji, makan siang...">
-  <button class="btn" style="margin-top:16px;width:100%" onclick="save()">Simpan</button></div>`;
+  <label>Nominal (Rp)</label><input id="fa" inputmode="numeric" placeholder="0" oninput="fmtAmt(this)" value="${ed?fmtN(ed.amount):""}">
+  <label>Tanggal</label><input id="fd" type="date" value="${ed?ed.tx_date:today}">
+  <label>Keterangan</label><input id="fn" placeholder="Contoh: gaji, makan siang..." value="${ed?esc(ed.note):""}">
+  <div style="margin-top:16px;display:flex;gap:8px;align-items:center"><button class="btn" style="flex:1" onclick="save()">${ed?"Simpan perubahan":"Simpan"}</button>${ed?`<button class="btn alt" onclick="goP('hist')">Batal</button>`:`<span id="ok" class="ok"></span>`}</div></div>`;
 }
 function setT(t){ftype=t;render()}
 function catToggle(){
@@ -149,15 +165,54 @@ function catToggle(){
   fs.value = cur;
 }
 async function save(){
-  const amount = +$("#fa").value; if(!(amount>0)) return alert("Isi nominal");
-  const pocket = ftype==="tf" ? "Mine" : $("#fp").value, category = ftype==="out" && pocket==="Mine" ? $("#fc").value : null;
-  const {error} = await sb.from("transactions").insert({user_id:user.id,type:ftype,pocket,source:pocket==="Mine"?$("#fs").value:null,category,amount,tx_date:$("#fd").value,note:$("#fn").value.trim()});
+  const amount = +$("#fa").value.replace(/\./g,""); if(!(amount>0)) return alert("Isi nominal");
+  const pocket = ftype==="tf" ? "Mine" : $("#fp").value;
+  const row = {type:ftype,pocket,source:pocket==="Mine"?$("#fs").value:null,category:ftype==="out"&&pocket==="Mine"?$("#fc").value:null,amount,tx_date:$("#fd").value,note:$("#fn").value.trim()};
+  if(editId){
+    const {data,error} = await sb.from("transactions").update(row).eq("id",editId).select().single();
+    if(error) return alert(error.message);
+    tx = tx.map(t=>t.id===editId?data:t); sortTx(); goP("hist"); return;
+  }
+  const {data,error} = await sb.from("transactions").insert({user_id:user.id,...row}).select().single();
   if(error) return alert(error.message);
-  page="hist"; document.querySelectorAll("[data-p]").forEach(x=>x.classList.toggle("on",x.dataset.p==="hist")); load();
+  tx.unshift(data); sortTx(); $("#fa").value=""; $("#fn").value=""; $("#fa").focus();
+  $("#ok").textContent="Tersimpan ✓"; setTimeout(()=>{const e=$("#ok"); if(e) e.textContent=""},2500);
 }
+function edit(id){ const t=tx.find(x=>x.id===id); ftype=t.type; editId=id; goP("add"); }
 function hist(){
-  return `<h1>Riwayat</h1><p class="sub">Semua transaksi</p><table><tr><th>Tanggal</th><th>Kantong</th><th>Kategori</th><th>Keterangan</th><th class="r">Nominal</th><th></th></tr>
-  ${tx.map(t=>`<tr><td>${t.tx_date}</td><td>${t.type==="tf"?"Mine · "+(t.source==="Cash"?"Cash → Rekening":"Rekening → Cash"):t.pocket+(t.pocket==="Mine"?" · "+(t.source||"Rekening"):"")}</td><td>${t.category||"-"}</td><td>${(t.note||"").replace(/</g,"&lt;")}</td><td class="r ${t.type==="in"?"in":t.type==="tf"?"":"out"}">${t.type==="in"?"+":t.type==="tf"?"⇄ ":"-"}${rp(t.amount)}</td><td><button class="del" onclick="del('${t.id}')">🗑</button></td></tr>`).join("")||"<tr><td colspan=6>Belum ada transaksi</td></tr>"}</table>`;
+  return `<h1>Riwayat</h1><p class="sub">Semua transaksi</p><div style="overflow-x:auto"><table><tr><th>Tanggal</th><th>Kantong</th><th>Kategori</th><th>Keterangan</th><th class="r">Nominal</th><th></th></tr>
+  ${tx.map(t=>`<tr><td>${t.tx_date}</td><td>${t.type==="tf"?"Mine · "+(t.source==="Cash"?"Cash → Rekening":"Rekening → Cash"):t.pocket+(t.pocket==="Mine"?" · "+(t.source||"Rekening"):"")}</td><td>${t.category||"-"}</td><td>${esc(t.note)}</td><td class="r ${t.type==="in"?"in":t.type==="tf"?"":"out"}">${t.type==="in"?"+":t.type==="tf"?"⇄ ":"-"}${rp(t.amount)}</td><td style="white-space:nowrap"><button class="del" onclick="edit('${t.id}')">✏️</button><button class="del" onclick="del('${t.id}')">🗑</button></td></tr>`).join("")||"<tr><td colspan=6>Belum ada transaksi</td></tr>"}</table></div>`;
 }
-async function del(id){ if(confirm("Hapus transaksi ini?")){ await sb.from("transactions").delete().eq("id",id); load(); } }
+async function del(id){ if(confirm("Hapus transaksi ini?")){ const {error}=await sb.from("transactions").delete().eq("id",id); if(error) return alert(error.message); tx=tx.filter(t=>t.id!==id); render(); } }
+
+function shiftM(n){ const [y,m]=rm.split("-").map(Number), d=new Date(y,m-1+n,1); rm=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); render(); }
+function printRep(){ showRep=true; render(); setTimeout(()=>window.print(),200); }
+function rep(){
+  const [y,m]=rm.split("-").map(Number), nx=new Date(y,m,1), st=rm+"-01", nxt=nx.getFullYear()+"-"+String(nx.getMonth()+1).padStart(2,"0")+"-01";
+  const all=tx.filter(t=>t.pocket===rpk), mon=all.filter(t=>t.tx_date>=st&&t.tx_date<nxt), isM=rpk==="Mine";
+  const sum=ty=>mon.filter(t=>t.type===ty).reduce((s,t)=>s+ +t.amount,0);
+  const bl=(a,src)=>a.filter(t=>t.type==="tf"||!src||(t.source||"Rekening")===src).reduce((s,t)=>s+eff(t,src),0);
+  const awal=bl(all.filter(t=>t.tx_date<st)), upto=all.filter(t=>t.tx_date<nxt), akhir=bl(upto);
+  const label=new Date(y,m-1,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"});
+  const mi=sum("in"), mo=sum("out"), out=mon.filter(t=>t.type==="out");
+  const cr=isM?CATS.map(c=>{const f=sc=>out.filter(t=>t.category===c&&(!sc||(t.source||"Rekening")===sc)).reduce((a,t)=>a+ +t.amount,0);return {c,rk:f("Rekening"),cs:f("Cash"),v:f()}}):[];
+  const pct=v=>mo?(v/mo*100).toFixed(2):"0.00";
+  const lbl=t=>t.type==="tf"?(t.source==="Cash"?"Cash → Rekening":"Rekening → Cash"):(isM?(t.source||"Rekening"):"");
+  const ttl=t=>t.type==="tf"?"Pindah saldo":[t.category,t.note].filter(Boolean).map(esc).join(" · ")||"-";
+  const sg=t=>t.type==="in"?"+":t.type==="tf"?"⇄ ":"-", cl=t=>t.type==="in"?"in":t.type==="tf"?"":"out";
+  const items=mon.map(t=>`<div class="card item"><div><b>${ttl(t)}</b><br><small>${fmtD(t.tx_date)}${lbl(t)?` · <span class="tag">${lbl(t)}</span>`:""}</small></div><b class="${cl(t)}">${sg(t)}${rp(t.amount)}</b></div>`).join("")||`<p class="sub">Belum ada transaksi bulan ini.</p>`;
+  const R=(a,b)=>`<tr><td>${a}</td><td class="r">${b}</td></tr>`;
+  const doc=showRep?`<div id="repdoc" class="card" style="margin:12px 0"><h2 style="margin:0">Laporan Keuangan · ${rpk}</h2><p class="sub">${label}</p>
+  <table><tr><th>Ringkasan</th><th class="r">Nominal</th></tr>${R("Saldo awal",rp(awal))}${R("Total masuk",rp(mi))}${R("Total keluar",rp(mo))}${R("<b>Saldo akhir</b>","<b>"+rp(akhir)+"</b>")}${isM?R("Saldo akhir Rekening",rp(bl(upto,"Rekening")))+R("Saldo akhir Cash",rp(bl(upto,"Cash"))):""}</table>
+  ${isM?`<h3>Pengeluaran per kategori</h3><table><tr><th>Kategori</th><th class="r">Rekening</th><th class="r">Cash</th><th class="r">Total</th><th class="r">%</th></tr>${cr.map(r=>`<tr><td>${r.c}</td><td class="r">${rp(r.rk)}</td><td class="r">${rp(r.cs)}</td><td class="r">${rp(r.v)}</td><td class="r">${pct(r.v)}%</td></tr>`).join("")}</table>`:""}
+  <h3>Daftar transaksi</h3><table><tr><th>Tanggal</th><th>Keterangan</th><th>Sumber</th><th class="r">Nominal</th></tr>${mon.map(t=>`<tr><td>${fmtD(t.tx_date)}</td><td>${ttl(t)}</td><td>${lbl(t)||"-"}</td><td class="r">${sg(t)}${rp(t.amount)}</td></tr>`).join("")||'<tr><td colspan="4">Tidak ada transaksi</td></tr>'}</table></div>`:"";
+  return `<div class="noprint"><h1>Laporan</h1><p class="sub">Pemasukan & pengeluaran per bulan</p>
+  <div class="tabs">${POCKETS.map(p=>`<button class="${p===rpk?"on":""}" onclick="rpk='${p}';render()">${p}</button>`).join("")}</div>
+  <div class="mnav"><button onclick="shiftM(-1)">‹</button><span>${label}</span><button onclick="shiftM(1)">›</button></div>
+  <div class="grid g2"><div class="card"><small>Masuk</small><b class="in">${rp(mi)}</b></div><div class="card"><small>Keluar</small><b class="out">${rp(mo)}</b></div></div>
+  <div class="saldo"><small>Saldo ${rpk} per akhir ${label}</small><br><b>${rp(akhir)}</b>${isM?`<div style="font-size:12px;margin-top:6px">Rekening ${rp(bl(upto,"Rekening"))} · Cash ${rp(bl(upto,"Cash"))}</div>`:""}<div style="font-size:12px;margin-top:6px">Saldo bulan lalu dibawa masuk, ditambah/dikurangi pemasukan-pengeluaran bulan ini</div></div>
+  <h3>📄 Laporan Keuangan Bulanan</h3><div class="card"><p style="margin:0 0 10px;color:var(--mut)">Ringkasan ${rpk} untuk ${label}, siap dikirim atau disimpan.</p>
+  <div style="display:flex;gap:8px"><button class="btn alt" style="flex:1" onclick="showRep=!showRep;render()">${showRep?"Tutup Laporan":"👁 Lihat Laporan"}</button><button class="btn" style="flex:1" onclick="printRep()">⬇ Unduh PDF</button></div></div></div>
+  ${doc}<div class="noprint"><h3>Catatan bulan ini</h3>${items}</div>`;
+}
 </script></body></html>
