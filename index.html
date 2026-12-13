@@ -40,6 +40,7 @@ input,select{width:100%;padding:10px 12px;border:1px solid var(--bd);border-radi
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.tabs button{border:1px solid var(--bd);background:#fff;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:600}.tabs .on{background:var(--red);color:#fff;border-color:var(--red)}
 .mnav{display:flex;justify-content:space-between;align-items:center;margin:8px 0 12px;font-weight:600}.mnav button{border:1px solid var(--red);color:var(--red);background:#fff;border-radius:10px;width:34px;height:34px;cursor:pointer}
 .item{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.item small{color:var(--mut)}.tag{background:var(--sel);color:var(--grn);border-radius:8px;padding:1px 8px;font-weight:600;font-size:11px}
+.item b{font-size:14px}.item>b{font-size:15px}
 .ok{color:var(--grn);font-weight:600;margin-left:10px}
 @media print{aside,.noprint{display:none!important}main{margin:0;padding:0;max-width:none}body{background:#fff}}
 </style></head><body>
@@ -83,7 +84,7 @@ const COLORS = ["#fde3cf","#fff1c9","#b8dbae","#8fb9a8","#9ec5d6","#e9d0dc","#c7
 const rp = n => "Rp " + Math.round(n).toLocaleString("id-ID");
 const $ = s => document.querySelector(s);
 let tx = [], page = "dash", user = null, ftype = "in", editId = null, showRep = false, rpk = "Mine";
-let rm = new Date().toISOString().slice(0,7);
+let rm = new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,7);
 const esc = s => String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmtN = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,".");
 const fmtAmt = el => el.value = el.value.replace(/\D/g,"").replace(/\B(?=(\d{3})+(?!\d))/g,".");
@@ -119,20 +120,24 @@ document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => goP(b.datas
 function render(){ $("#main").innerHTML = page==="dash"?dash():page==="add"?addForm():page==="rep"?rep():hist();
   if(page==="add"){ catToggle(); const ed = editId && tx.find(t=>t.id===editId); if(ed){ $("#fs").value = ed.source||"Rekening"; if(ed.category) $("#fc").value = ed.category; } } }
 
+function mr(){ const [y,m]=rm.split("-").map(Number), nx=new Date(y,m,1); return {st:rm+"-01", nxt:nx.getFullYear()+"-"+String(nx.getMonth()+1).padStart(2,"0")+"-01", label:new Date(y,m-1,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"})}; }
+const inM = t => { const r=mr(); return t.tx_date>=r.st && t.tx_date<r.nxt; };
+const mnav = () => `<div class="mnav"><button onclick="shiftM(-1)">‹</button><span>${mr().label}</span><button onclick="shiftM(1)">›</button></div>`;
 function dash(){
-  const mi = tx.filter(t=>t.type==="in").reduce((a,t)=>a+ +t.amount,0), mo = tx.filter(t=>t.type==="out").reduce((a,t)=>a+ +t.amount,0);
+  const {nxt,label} = mr(), mt = tx.filter(inM), ut = tx.filter(t=>t.tx_date<nxt);
+  const mi = mt.filter(t=>t.type==="in").reduce((a,t)=>a+ +t.amount,0), mo = mt.filter(t=>t.type==="out").reduce((a,t)=>a+ +t.amount,0);
   const eff=(t,src)=>t.type==="tf"?(src?(t.source===src?-1:1)*t.amount:0):(t.type==="in"?1:-1)*t.amount;
-  const bal=(p,src)=>tx.filter(t=>t.pocket===p&&(t.type==="tf"||!src||(t.source||"Rekening")===src)).reduce((a,t)=>a+eff(t,src),0);
+  const bal=(p,src)=>ut.filter(t=>t.pocket===p&&(t.type==="tf"||!src||(t.source||"Rekening")===src)).reduce((a,t)=>a+eff(t,src),0);
   const pk = POCKETS.map(p=>`<div class="card"><small>${p}</small><b>${rp(bal(p))}</b>${p==="Mine"?`<div style="font-size:12px;color:var(--mut);margin-top:4px">Rekening ${rp(bal(p,"Rekening"))}<br>Cash ${rp(bal(p,"Cash"))}</div>`:""}</div>`).join("");
-  const mine = tx.filter(t=>t.type==="out"&&t.pocket==="Mine"), tot = mine.reduce((a,t)=>a+ +t.amount,0);
+  const mine = mt.filter(t=>t.type==="out"&&t.pocket==="Mine"), tot = mine.reduce((a,t)=>a+ +t.amount,0);
   const sm=(c,src)=>mine.filter(t=>t.category===c&&(!src||(t.source||"Rekening")===src)).reduce((a,t)=>a+ +t.amount,0);
   const rows = CATS.map((c,i)=>({c,i,v:sm(c),rk:sm(c,"Rekening"),cs:sm(c,"Cash")}));
   const pct = v => tot? (v/tot*100).toFixed(2):"0.00";
   let acc=0; const stops = rows.filter(r=>r.v).map(r=>{const a=acc,b=acc+r.v/tot*100;acc=b;return `${COLORS[r.i]} ${a}% ${b}%`}).join(",");
-  return `<h1>Dasbor</h1><p class="sub">Ringkasan keuangan saat ini</p>
+  return `<h1>Dasbor</h1><p class="sub">Ringkasan keuangan per bulan</p>${mnav()}
   <div class="grid g2"><div class="card"><small>Uang masuk</small><b class="in">${rp(mi)}</b></div><div class="card"><small>Uang keluar</small><b class="out">${rp(mo)}</b></div></div>
-  <div class="saldo"><small>Saldo rekening</small><br><b>${rp(mi-mo)}</b></div>
-  <h3>Saldo kantong</h3><div class="grid g4">${pk}</div>
+  <div class="saldo"><small>Saldo rekening per akhir ${label}</small><br><b>${rp(ut.reduce((a,t)=>a+eff(t),0))}</b></div>
+  <h3>Saldo kantong per akhir ${label}</h3><div class="grid g4">${pk}</div>
   <h3>Pengeluaran Mine per kategori</h3>
   <div class="row"><div style="flex:1;min-width:300px"><table><tr><th>Kategori</th><th class="r">Rekening</th><th class="r">Cash</th><th class="r">Total</th><th class="r">Persentase</th></tr>
   ${rows.map(r=>`<tr><td><b>${r.c}</b></td><td class="r">${rp(r.rk)}</td><td class="r">${rp(r.cs)}</td><td class="r">${rp(r.v)}</td><td class="r">${pct(r.v)}%</td></tr>`).join("")}</table></div>
@@ -180,8 +185,8 @@ async function save(){
 }
 function edit(id){ const t=tx.find(x=>x.id===id); ftype=t.type; editId=id; goP("add"); }
 function hist(){
-  return `<h1>Riwayat</h1><p class="sub">Semua transaksi</p><div style="overflow-x:auto"><table><tr><th>Tanggal</th><th>Kantong</th><th>Kategori</th><th>Keterangan</th><th class="r">Nominal</th><th></th></tr>
-  ${tx.map(t=>`<tr><td>${t.tx_date}</td><td>${t.type==="tf"?"Mine · "+(t.source==="Cash"?"Cash → Rekening":"Rekening → Cash"):t.pocket+(t.pocket==="Mine"?" · "+(t.source||"Rekening"):"")}</td><td>${t.category||"-"}</td><td>${esc(t.note)}</td><td class="r ${t.type==="in"?"in":t.type==="tf"?"":"out"}">${t.type==="in"?"+":t.type==="tf"?"⇄ ":"-"}${rp(t.amount)}</td><td style="white-space:nowrap"><button class="del" onclick="edit('${t.id}')">✏️</button><button class="del" onclick="del('${t.id}')">🗑</button></td></tr>`).join("")||"<tr><td colspan=6>Belum ada transaksi</td></tr>"}</table></div>`;
+  return `<h1>Riwayat</h1><p class="sub">Transaksi per bulan</p>${mnav()}<div style="overflow-x:auto"><table><tr><th>Tanggal</th><th>Kantong</th><th>Kategori</th><th>Keterangan</th><th class="r">Nominal</th><th></th></tr>
+  ${tx.filter(inM).map(t=>`<tr><td>${t.tx_date}</td><td>${t.type==="tf"?"Mine · "+(t.source==="Cash"?"Cash → Rekening":"Rekening → Cash"):t.pocket+(t.pocket==="Mine"?" · "+(t.source||"Rekening"):"")}</td><td>${t.category||"-"}</td><td>${esc(t.note)}</td><td class="r ${t.type==="in"?"in":t.type==="tf"?"":"out"}">${t.type==="in"?"+":t.type==="tf"?"⇄ ":"-"}${rp(t.amount)}</td><td style="white-space:nowrap"><button class="del" onclick="edit('${t.id}')">✏️</button><button class="del" onclick="del('${t.id}')">🗑</button></td></tr>`).join("")||"<tr><td colspan=6>Belum ada transaksi</td></tr>"}</table></div>`;
 }
 async function del(id){ if(confirm("Hapus transaksi ini?")){ const {error}=await sb.from("transactions").delete().eq("id",id); if(error) return alert(error.message); tx=tx.filter(t=>t.id!==id); render(); } }
 
