@@ -86,12 +86,20 @@ const $ = s => document.querySelector(s);
 let tx = [], page = "dash", user = null, ftype = "in", editId = null, showRep = false, rpk = "Mine";
 let rm = new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,7);
 const esc = s => String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let draft = (()=>{try{return JSON.parse(localStorage.getItem("mf_draft")||"{}")}catch(e){return {}}})();
+if(draft.ftype) ftype = draft.ftype;
+function persistDraft(){ try{ localStorage.setItem("mf_draft", JSON.stringify(draft)); }catch(e){} }
+function saveDraft(){
+  if(editId || !$("#fa")) return;
+  draft = {ftype, pocket:$("#fp").value, source:$("#fs").value, category:$("#fc").value, amount:$("#fa").value, date:$("#fd").value, note:$("#fn").value};
+  persistDraft();
+}
 const fmtN = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,".");
 const fmtAmt = el => el.value = el.value.replace(/\D/g,"").replace(/\B(?=(\d{3})+(?!\d))/g,".");
 const fmtD = d => new Date(d+"T00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short"});
 const eff = (t,src) => t.type==="tf" ? (src ? (t.source===src?-1:1)*t.amount : 0) : (t.type==="in"?1:-1)*t.amount;
 const sortTx = () => tx.sort((a,b)=>b.tx_date.localeCompare(a.tx_date)||String(b.created_at).localeCompare(String(a.created_at)));
-function goP(p){ page=p; if(p!=="add") editId=null; document.querySelectorAll("[data-p]").forEach(x=>x.classList.toggle("on",x.dataset.p===p)); render(); }
+function goP(p){ page=p; if(p!=="add" && editId){ editId=null; ftype=draft.ftype||"in"; } document.querySelectorAll("[data-p]").forEach(x=>x.classList.toggle("on",x.dataset.p===p)); render(); }
 
 async function auth(mode){
   const email = $("#em").value.trim(), password = $("#pw").value;
@@ -118,7 +126,7 @@ async function load(){
 document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => goP(b.dataset.p));
 
 function render(){ $("#main").innerHTML = page==="dash"?dash():page==="add"?addForm():page==="rep"?rep():hist();
-  if(page==="add"){ catToggle(); const ed = editId && tx.find(t=>t.id===editId); if(ed){ $("#fs").value = ed.source||"Rekening"; if(ed.category) $("#fc").value = ed.category; } } }
+  if(page==="add"){ catToggle(); const ed = editId && tx.find(t=>t.id===editId); if(ed){ $("#fs").value = ed.source||"Rekening"; if(ed.category) $("#fc").value = ed.category; } else { if(draft.source) $("#fs").value = draft.source; if(draft.category) $("#fc").value = draft.category; } } }
 
 function mr(){ const [y,m]=rm.split("-").map(Number), nx=new Date(y,m,1); return {st:rm+"-01", nxt:nx.getFullYear()+"-"+String(nx.getMonth()+1).padStart(2,"0")+"-01", label:new Date(y,m-1,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"})}; }
 const inM = t => { const r=mr(); return t.tx_date>=r.st && t.tx_date<r.nxt; };
@@ -148,17 +156,17 @@ function dash(){
 function addForm(){
   const ed = editId && tx.find(t=>t.id===editId);
   const today = new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
-  return `<h1>${ed?"Edit transaksi":"Catat"}</h1><p class="sub">${ed?"Perbarui data yang salah input":"Uang masuk atau keluar"}</p><div class="form card">
+  return `<h1>${ed?"Edit transaksi":"Catat"}</h1><p class="sub">${ed?"Perbarui data yang salah input":"Uang masuk atau keluar"}</p><div class="form card" oninput="saveDraft()" onchange="saveDraft()">
   <div class="seg"><button class="btn alt ${ftype==="in"?"on":""}" onclick="setT('in')">Uang masuk</button><button class="btn alt ${ftype==="out"?"on":""}" onclick="setT('out')">Uang keluar</button><button class="btn alt ${ftype==="tf"?"on":""}" onclick="setT('tf')">Pindah saldo</button></div>
-  <div id="pw"><label>Kantong</label><select id="fp" onchange="catToggle()">${POCKETS.map(p=>`<option ${ed&&ed.pocket===p?"selected":""}>${p}</option>`).join("")}</select></div>
+  <div id="pw"><label>Kantong</label><select id="fp" onchange="catToggle()">${POCKETS.map(p=>`<option ${(ed?ed.pocket:draft.pocket)===p?"selected":""}>${p}</option>`).join("")}</select></div>
   <div id="sw" style="display:none"><label id="sl">Sumber saldo (Mine)</label><select id="fs"><option>Rekening</option><option>Cash</option></select></div>
   <div id="cw" style="display:none"><label>Kategori (Mine)</label><select id="fc">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></div>
-  <label>Nominal (Rp)</label><input id="fa" inputmode="numeric" placeholder="0" oninput="fmtAmt(this)" value="${ed?fmtN(ed.amount):""}">
-  <label>Tanggal</label><input id="fd" type="date" value="${ed?ed.tx_date:today}">
-  <label>Keterangan</label><input id="fn" placeholder="Contoh: gaji, makan siang..." value="${ed?esc(ed.note):""}">
+  <label>Nominal (Rp)</label><input id="fa" inputmode="numeric" placeholder="0" oninput="fmtAmt(this)" value="${ed?fmtN(ed.amount):(draft.amount||"")}">
+  <label>Tanggal</label><input id="fd" type="date" value="${ed?ed.tx_date:(draft.date||today)}">
+  <label>Keterangan</label><input id="fn" placeholder="Contoh: gaji, makan siang..." value="${ed?esc(ed.note):esc(draft.note)}">
   <div style="margin-top:16px;display:flex;gap:8px;align-items:center"><button class="btn" style="flex:1" onclick="save()">${ed?"Simpan perubahan":"Simpan"}</button>${ed?`<button class="btn alt" onclick="goP('hist')">Batal</button>`:`<span id="ok" class="ok"></span>`}</div></div>`;
 }
-function setT(t){ftype=t;render()}
+function setT(t){saveDraft();ftype=t;if(!editId){draft.ftype=t;persistDraft();}render()}
 function catToggle(){
   const tf = ftype==="tf", mine = tf || $("#fp").value==="Mine";
   $("#pw").style.display = tf ? "none":"block";
@@ -180,7 +188,7 @@ async function save(){
   }
   const {data,error} = await sb.from("transactions").insert({user_id:user.id,...row}).select().single();
   if(error) return alert(error.message);
-  tx.unshift(data); sortTx(); $("#fa").value=""; $("#fn").value=""; $("#fa").focus();
+  tx.unshift(data); sortTx(); draft={ftype,pocket:$("#fp").value,source:$("#fs").value,category:$("#fc").value,date:$("#fd").value}; persistDraft(); $("#fa").value=""; $("#fn").value=""; $("#fa").focus();
   $("#ok").textContent="Tersimpan ✓"; setTimeout(()=>{const e=$("#ok"); if(e) e.textContent=""},2500);
 }
 function edit(id){ const t=tx.find(x=>x.id===id); ftype=t.type; editId=id; goP("add"); }
